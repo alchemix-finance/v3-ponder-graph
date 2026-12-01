@@ -410,8 +410,34 @@ API_CACHE_SMAXAGE=10      # Cache-Control s-maxage (seconds) on /sql/db response
 ### Start
 
 ```bash
-pnpm start
+pnpm start:batched
 ```
+
+This is what the Docker image runs.  It starts two processes against the same
+database schema:
+
+- `ponder serve` — the public API on `PORT` (default `42069`), always on.
+- `ponder start` — the indexer, restarted every 5 minutes.
+
+**Why the restarts:** Ponder's realtime sync fetches every single block of
+every chain.  Arbitrum and Base produce ~5 blocks per second, which costs
+roughly 23 million RPC requests a month for those two chains alone.  Their
+`pollingInterval` in `ponder.config.ts` is therefore set so long that realtime
+never runs for them; each restart catches up to "chain head minus 3 minutes"
+with a few ranged `eth_getLogs` calls instead.
+
+The trade-off is freshness: **Arbitrum and Base data lags 3–8 minutes** behind
+the chain.  Mainnet and Optimism stay near-live between restarts.
+
+Optional tuning (defaults shown):
+
+```
+INDEXER_RESTART_INTERVAL_SECONDS=300  # shorter = fresher data, more RPC requests
+INDEXER_PORT=42070                    # internal port of the indexer process
+```
+
+> **Don't run plain `pnpm start` in production.**  Without the restarts,
+> Arbitrum and Base fall further behind indefinitely.
 
 **Popular hosting options:**
 - [Railway](https://railway.app) — add a Postgres service and a Node.js service, set env vars in the dashboard
@@ -429,7 +455,8 @@ pnpm start
 | Command        | Description                                      |
 |----------------|--------------------------------------------------|
 | `pnpm dev`     | Start indexer with hot-reload (development)      |
-| `pnpm start`   | Start indexer in production mode                 |
+| `pnpm start`   | Start indexer in production mode (single process, no restarts) |
+| `pnpm start:batched` | Production entry point: API + periodically restarted indexer |
 | `pnpm codegen` | Regenerate TypeScript types after schema changes |
 | Ctrl + C       | Stop the indexer                                 |
 

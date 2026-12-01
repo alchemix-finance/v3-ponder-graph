@@ -18,7 +18,8 @@ Indexed contracts (typically two address instances per chain — the alETH and a
 ## Commands
 
 - `pnpm dev` — run the indexer in watch mode (regenerates virtual modules on change)
-- `pnpm start` — production mode (no hot reload)
+- `pnpm start` — production mode (no hot reload), single process
+- `pnpm start:batched` — production entry point used by the Dockerfile: `scripts/start-batched.mjs` runs `ponder serve` (API) plus a `ponder start` indexer that it restarts every `INDEXER_RESTART_INTERVAL_SECONDS` (default 300)
 - `pnpm codegen` — regenerate Ponder's virtual modules (`ponder:registry`, `ponder:schema`, `ponder:api`) after schema/config changes
 - `pnpm db` — Ponder DB CLI (migrations, status, etc.); see `pnpm db --help`
 - `pnpm typecheck` — `tsc` (no emit, strict + `noUncheckedIndexedAccess`)
@@ -48,6 +49,8 @@ Ponder's runtime is wired through three tightly coupled files plus virtual modul
 When you add a contract to `ponder.config.ts`, you also need (a) its ABI file under `abis/` exported `as const` so viem can infer event types, and (b) handlers in `src/index.ts` — Ponder will warn about unhandled events but still index them. After any of those changes, rerun `pnpm codegen` (or just keep `pnpm dev` running, which regenerates automatically).
 
 ## Conventions specific to this repo
+
+- **Arbitrum and Base are indexed in batches, not in realtime.** Ponder's realtime sync fetches every block, which on these ~0.2s chains cost ~23M RPC requests a month. Their `pollingInterval` in `ponder.config.ts` is deliberately far longer than the restart interval, so each scheduled restart catches them up via ranged `eth_getLogs` to head minus the 180s reorg window (3–8 minutes of lag). Don't shorten that interval or drop the restart wrapper without replacing the mechanism; upstream fix is tracked in ponder-sh/ponder#2490.
 
 - **`src/index.ts` handlers look auto-generated.** Variable names like `_contractread_43__out_param0`, `_typecast_45__result`, `_strconcat_48__result`, and the repeated `for (let __n = 1; ; __n++)` retry-on-`UniqueConstraintError` insert pattern recur across handlers verbatim. Treat the file as machine output: prefer regenerating from the upstream spec (rather than hand-editing) if possible, and if you must edit by hand, keep changes surgical and match the existing shape so a future regeneration diff stays small. Ask before refactoring stylistically.
 - **Multi-chain row IDs.** The same logical event fires on four chains; many handlers compose IDs from `event.transaction.hash`, `event.log.address`, and `event.block.timestamp` and rely on the unique-constraint retry loop to disambiguate. Don't simplify this without understanding why it's there.
