@@ -16,4 +16,4 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN pnpm codegen
 EXPOSE 42069
-CMD ["pnpm", "start"]
+CMD ["pnpm", "start:batched"]

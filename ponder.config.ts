@@ -4,6 +4,9 @@ import { MYTAbi } from "./abis/MYTAbi";
 import { alchemistV3Abi } from "./abis/alchemistV3Abi";
 import { transmuterV3Abi } from "./abis/transmuterV3Abi";
 
+// Must stay longer than the restart interval in scripts/start-batched.mjs.
+const FAST_CHAIN_POLLING_INTERVAL_MS = 30 * 60 * 1000;
+
 export default createConfig({
   database: {
     kind: "postgres",
@@ -12,8 +15,22 @@ export default createConfig({
   chains: {
     mainnet: { id: 1, rpc: process.env.PONDER_RPC_URL_1 },
     optimism: { id: 10, rpc: process.env.PONDER_RPC_URL_10 },
-    arbitrumOne: { id: 42161, rpc: process.env.PONDER_RPC_URL_42161 },
-    base: { id: 8453, rpc: process.env.PONDER_RPC_URL_8453 },
+    // Arbitrum (~0.25s blocks) and Base (0.2s blocks): realtime sync fetches
+    // every block individually, which is ~23M RPC requests a month for these
+    // two chains. The long polling interval effectively turns realtime off for
+    // them; `pnpm start:batched` restarts the indexer on a timer so they catch
+    // up through ranged eth_getLogs instead. Under plain `pnpm start` these two
+    // chains fall further and further behind.
+    arbitrumOne: {
+      id: 42161,
+      rpc: process.env.PONDER_RPC_URL_42161,
+      pollingInterval: FAST_CHAIN_POLLING_INTERVAL_MS,
+    },
+    base: {
+      id: 8453,
+      rpc: process.env.PONDER_RPC_URL_8453,
+      pollingInterval: FAST_CHAIN_POLLING_INTERVAL_MS,
+    },
   },
   contracts: {
     AlchemistV3Position: {
